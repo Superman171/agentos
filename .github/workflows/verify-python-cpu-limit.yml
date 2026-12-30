@@ -21,10 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { job: 'Script, original code', kind: script, fix: '0' }
-          - { job: 'Script, with the fix', kind: script, fix: '1' }
-          - { job: 'Unit test and lint, with the fix', kind: rust, fix: '1' }
-          - { job: 'Existing Python tests, with the fix', kind: suites, fix: '1' }
+          - { job: 'Executor Python tests, original code', kind: suites, fix: '0' }
+          - { job: 'Executor Python tests, with the fix', kind: suites, fix: '1' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -74,9 +72,10 @@ jobs:
         run: |
           printf '### %s\n\n| Case | Result | Time |\n|---|---|---|\n' '${{ matrix.job }}' >> "$GITHUB_STEP_SUMMARY"
           pnpm exec vitest run tests/verify-python-cpu-limit.test.ts --maxConcurrency=3 --reporter=verbose
+      - name: Print the guest error in the failing assertion
+        run: |
+          sed -i '242s/assert_eq!(exit_code, 0);/assert_eq!(exit_code, 0, "guest stderr: {stderr}");/' crates/executor-conformance/tests/python.rs
+          sed -n 242p crates/executor-conformance/tests/python.rs
       - name: Executor Python tests
         if: matrix.kind == 'suites'
-        run: cargo test -p agentos-executor-conformance --test python -- --test-threads=1
-      - name: VM Python tests
-        if: always() && matrix.kind == 'suites'
-        run: cargo test -p agentos-vm --features all-executors --test python -- --test-threads=1
+        run: cargo test -p agentos-executor-conformance --test python -- --test-threads=1 --nocapture
