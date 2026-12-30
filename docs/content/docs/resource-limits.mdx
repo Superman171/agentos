@@ -198,7 +198,8 @@ its output.
 
 Native execution rejects per-run CPU overrides and requests for the legacy
 `freeze` timing mode with `ERR_AGENTOS_UNSUPPORTED_EXECUTION_OPTION`.
-Configure CPU time at VM creation. Set VM-level `highResolutionTime` in
+Configure CPU time at VM creation. `limits.jsRuntime.cpuTimeLimitMs` sets the
+CPU budget for both JavaScript and Python. Set VM-level `highResolutionTime` in
 TypeScript or `high_resolution_time` in Rust to control clock precision.
 The legacy `off` option preserves the VM clock policy.
 

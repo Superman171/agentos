@@ -2567,6 +2567,8 @@ pub(super) fn python_execution_limits_with_env(
         vfs_rpc_timeout_ms: Some(vm.limits.python.vfs_rpc_timeout_ms),
         reactor_work_quantum: vm_reactor_work_quantum(&vm.limits),
         bridge_call_timeout_ms: Some(bridge_call_timeout_ms(&vm.limits)),
+        // Python runs inside a V8 execution, so it shares that CPU budget.
+        cpu_time_limit_ms: Some(vm.limits.js_runtime.cpu_time_limit_ms),
         max_open_fds: vm.kernel.resource_limits().max_open_fds,
     }
 }

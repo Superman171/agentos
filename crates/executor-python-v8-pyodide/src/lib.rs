@@ -365,6 +365,10 @@ pub struct PythonExecutionLimits {
     pub reactor_work_quantum: Option<usize>,
     /// Per-call host bridge deadline forwarded unchanged to the Pyodide V8 runner.
     pub bridge_call_timeout_ms: Option<u64>,
+    /// Active CPU-time budget in ms forwarded unchanged to the Pyodide V8
+    /// runner. `None` keeps the engine default; `Some(0)` disables the CPU
+    /// watchdog.
+    pub cpu_time_limit_ms: Option<u32>,
     /// Maximum host-direct descriptors retained for managed Pyodide assets.
     /// `None` keeps the execution engine's bounded fallback. The sidecar
     /// always supplies the VM kernel's configured descriptor limit.
@@ -2840,6 +2844,7 @@ fn python_runner_javascript_limits(
         sync_rpc_wait_timeout_ms: Some(PYTHON_SYNC_RPC_WAIT_TIMEOUT_MS),
         reactor_work_quantum: limits.reactor_work_quantum,
         bridge_call_timeout_ms: limits.bridge_call_timeout_ms,
+        cpu_time_limit_ms: limits.cpu_time_limit_ms,
         ..JavascriptExecutionLimits::default()
     }
 }
@@ -3958,6 +3963,21 @@ mod tests {
         assert_eq!(javascript.v8_heap_limit_mb, Some(256));
         assert_eq!(javascript.reactor_work_quantum, Some(23));
         assert_eq!(javascript.bridge_call_timeout_ms, Some(54_321));
+    }
+
+    #[test]
+    fn python_runner_forwards_vm_cpu_time_limit_to_javascript() {
+        // `Some(0)` disables the CPU watchdog and `None` keeps the engine
+        // default, so both must reach the runner unchanged.
+        for cpu_time_limit_ms in [Some(60_000), Some(0), None] {
+            let limits = PythonExecutionLimits {
+                cpu_time_limit_ms,
+                ..PythonExecutionLimits::default()
+            };
+            let javascript = python_runner_javascript_limits(&limits, 256);
+
+            assert_eq!(javascript.cpu_time_limit_ms, cpu_time_limit_ms);
+        }
     }
 
     #[test]
