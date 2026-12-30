@@ -1,0 +1,82 @@
+name: Verify Python CPU limit
+on:
+  push:
+    branches: [test/python-cpu-limit]
+permissions:
+  contents: read
+concurrency:
+  group: verify-python-cpu-limit
+  cancel-in-progress: true
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+  AGENTOS_SKIP_NATIVE_META_BUILD: '1'
+jobs:
+  python:
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: 'Script, original code', kind: script, fix: '0' }
+          - { job: 'Script, with the fix', kind: script, fix: '1' }
+          - { job: 'Unit test and lint, with the fix', kind: rust, fix: '1' }
+          - { job: 'Existing Python tests, with the fix', kind: suites, fix: '1' }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - name: Put back the original code
+        if: matrix.fix == '0'
+        run: |
+          git checkout 1bb25fca4667a0102cfbb447fbc0d4f7d293351f -- crates
+          ! grep -n 'cpu_time_limit_ms: limits.cpu_time_limit_ms' crates/executor-python-v8-pyodide/src/lib.rs
+      - name: Install reviewed V8 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/v8/engine.py install x86_64-unknown-linux-gnu "$RUNNER_TEMP/agentos-v8" --allow-actions --cargo-config "$GITHUB_WORKSPACE/.cargo/config.toml" --github-env "$GITHUB_ENV"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@01e2821fc38dbca62c2557c927b33938a2e005fd # 1.98.1
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.kind }}-${{ matrix.fix }}
+          cache-on-failure: true
+      - run: pnpm install --frozen-lockfile --filter '@rivet-dev/agentos-build-tools...' --filter '@rivet-dev/agentos...'
+      - name: Format check
+        if: matrix.kind == 'rust'
+        run: cargo fmt -p agentos-executor-python-v8-pyodide -p agentos-vm -- --check
+      - name: Unit tests
+        if: matrix.kind == 'rust'
+        run: cargo test -p agentos-executor-python-v8-pyodide --lib -- --test-threads=1
+      - name: Clippy
+        if: always() && matrix.kind == 'rust'
+        run: cargo clippy -p agentos-executor-python-v8-pyodide -p agentos-vm --features agentos-vm/all-executors --all-targets -- -D warnings
+      - name: Build the sidecar
+        if: matrix.kind == 'script'
+        run: cargo build -p agentos-sidecar
+      - name: Run the issue script
+        if: matrix.kind == 'script'
+        working-directory: packages/core
+        env:
+          AGENTOS_SIDECAR_BIN: ${{ github.workspace }}/target/debug/agentos-sidecar
+          EXPECT_FIX: ${{ matrix.fix }}
+        run: |
+          printf '### %s\n\n| Case | Result | Time |\n|---|---|---|\n' '${{ matrix.job }}' >> "$GITHUB_STEP_SUMMARY"
+          pnpm exec vitest run tests/verify-python-cpu-limit.test.ts --maxConcurrency=3 --reporter=verbose
+      - name: Executor Python tests
+        if: matrix.kind == 'suites'
+        run: cargo test -p agentos-executor-conformance --test python -- --test-threads=1
+      - name: VM Python tests
+        if: always() && matrix.kind == 'suites'
+        run: cargo test -p agentos-vm --features all-executors --test python -- --test-threads=1
